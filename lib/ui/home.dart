@@ -410,8 +410,9 @@ class _StoryCardState extends State<StoryCard> {
   @override
   void didUpdateWidget(StoryCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.story.title != widget.story.title || !widget.korean)
+    if (oldWidget.story.title != widget.story.title || !widget.korean) {
       translation = null;
+    }
   }
 
   @override

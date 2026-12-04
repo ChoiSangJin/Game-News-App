@@ -14,8 +14,9 @@ class DeviceTranslator extends Translator {
       final value = await _channel.invokeMethod<String>('translate', {
         'text': text,
       });
-      if (value == null || value.trim().isEmpty)
+      if (value == null || value.trim().isEmpty) {
         throw StateError('번역 결과가 없습니다.');
+      }
       if (_cache.length >= 300) _cache.remove(_cache.keys.first);
       return _cache[text] = value;
     } on PlatformException {

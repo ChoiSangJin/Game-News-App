@@ -19,10 +19,12 @@ class Reminders {
   static int idFor(String id) =>
       id.codeUnits.fold(0, (v, c) => (v * 31 + c) & 0x7fffffff);
   static Future<bool> isScheduled(Story story) async {
+    return (await pending()).any((request) => request.id == idFor(story.id));
+  }
+
+  static Future<List<PendingNotificationRequest>> pending() async {
     await (_ready ??= _init());
-    return (await plugin.pendingNotificationRequests()).any(
-      (request) => request.id == idFor(story.id),
-    );
+    return plugin.pendingNotificationRequests();
   }
 
   static Future<void> schedule(
@@ -46,8 +48,9 @@ class Reminders {
       hour,
       minute,
     );
-    if (!when.isAfter(DateTime.now()))
+    if (!when.isAfter(DateTime.now())) {
       throw StateError('이미 지난 시간입니다. 다른 시간을 선택해 주세요.');
+    }
     await plugin.zonedSchedule(
       idFor(story.id),
       '게임 일정 알림',
@@ -57,7 +60,7 @@ class Reminders {
         android: AndroidNotificationDetails(
           'game_schedule',
           '게임 일정',
-          channelDescription: '선택한 일정의 전날 알림',
+          channelDescription: '선택한 게임 일정 알림',
           importance: Importance.defaultImportance,
         ),
       ),
@@ -65,8 +68,10 @@ class Reminders {
     );
   }
 
-  static Future<void> cancel(Story story) async {
+  static Future<void> cancel(Story story) => cancelId(idFor(story.id));
+
+  static Future<void> cancelId(int id) async {
     await (_ready ??= _init());
-    await plugin.cancel(idFor(story.id));
+    await plugin.cancel(id);
   }
 }

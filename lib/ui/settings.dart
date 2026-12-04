@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../data/api_keys.dart';
+import '../data/reminders.dart';
 import '../data/sources.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -14,6 +15,35 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  Future<void> showReminders() async {
+    try {
+      final reminders = await Reminders.pending();
+      if (!mounted) return;
+      final id = await showDialog<int>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('예약된 알림'),
+          children: [
+            if (reminders.isEmpty) const ListTile(title: Text('예약된 알림이 없습니다')),
+            for (final reminder in reminders)
+              ListTile(
+                title: Text(reminder.body ?? reminder.title ?? '게임 일정'),
+                trailing: TextButton(
+                  onPressed: () => Navigator.pop(context, reminder.id),
+                  child: const Text('예약 취소'),
+                ),
+              ),
+          ],
+        ),
+      );
+      if (id == null || !mounted) return;
+      await Reminders.cancelId(id);
+      if (mounted) setState(() => message = '알림 예약을 취소했습니다.');
+    } catch (_) {
+      if (mounted) setState(() => message = '예약된 알림을 관리할 수 없습니다.');
+    }
+  }
+
   late final TextEditingController rawg;
   late final TextEditingController keyInput;
   GeminiTranslator? get translator {
@@ -271,6 +301,11 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 16),
           const Text(
             '두 키는 기기의 보안 저장소에 보관합니다. 앱 시작 시에는 조회하지 않습니다. 기기 선택 시 뉴스, 달력 선택 시 RAWG 일정만 조회합니다. 저장 후 기기를 다시 선택하거나 새로고침하면 번역을 적용합니다. 각 화면의 데이터는 12시간 캐시되며 수동 갱신은 최소 1분 간격입니다.',
+          ),
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('예약된 알림'),
+            onTap: showReminders,
           ),
           if (message != null)
             Padding(
