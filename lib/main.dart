@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data/cache.dart';
+import 'data/device_translation.dart';
 import 'data/sources.dart';
 import 'data/translation.dart';
 import 'state/app_state.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
     FeedCache(prefs),
     PublicFeeds(http.Client()),
     translator,
+    deviceTranslator: DeviceTranslator(),
   );
   try {
     translator.apiKey =
@@ -34,7 +36,8 @@ Future<void> main() async {
   runApp(
     ChangeNotifierProvider.value(value: state, child: const GameNewsApp()),
   );
-  // No feed or translation requests until a platform is selected.
+  final platform = state.lastPlatform;
+  if (platform != null) state.selectPlatform(platform);
 }
 
 class GameNewsApp extends StatelessWidget {

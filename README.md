@@ -2,7 +2,9 @@
 
 개인용 Android ARM64 게임 뉴스·발매 일정 앱. Flutter 3.35.7 / JDK 17 / Android 7.0(API 24) 이상.
 
-## Gemini 번역 설정
+## 번역 설정
+
+기본 번역은 Android에서 ML Kit로 실행합니다. **한국어로 보기**를 처음 누를 때 모델을 내려받으면 오프라인에서도 사용할 수 있습니다. Gemini를 사용하려면 아래 절차로 키를 연결한 뒤 **Gemini 번역 사용**을 켜세요.
 
 1. 앱 설정 → **Google AI Studio에서 API 키 발급**을 누릅니다.
 2. https://aistudio.google.com/apikey 에서 로그인하고 키를 생성·복사합니다.
