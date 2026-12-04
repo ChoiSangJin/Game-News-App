@@ -98,7 +98,7 @@ void main() {
     },
   );
   testWidgets(
-    'system bottom inset is reserved on home and settings; save needs no network',
+    'system bottom inset is reserved and failed verification keeps the saved key',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(800, 600);
@@ -129,16 +129,18 @@ void main() {
         tester.getRect(find.byType(Scaffold).last).bottom,
         lessThanOrEqualTo(566),
       );
+      await tester.tap(find.text('Gemini 연결 및 모델'));
+      await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'fixture-key');
       await tester.scrollUntilVisible(
-        find.text('Gemini 키 저장'),
+        find.text('Gemini 키 저장 및 연결 확인'),
         150,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(find.text('Gemini 키 저장'));
+      await tester.tap(find.text('Gemini 키 저장 및 연결 확인'));
       await tester.pumpAndSettle();
       expect(t.apiKey, 'fixture-key');
-      expect(requests, 0);
+      expect(requests, 1);
       expect(await ApiKeyStore.storage.read(key: 'gemini_key'), 'fixture-key');
       expect(find.text('Gemini: 키 저장됨'), findsOneWidget);
       expect(tester.takeException(), isNull);

@@ -31,7 +31,7 @@ void main() {
     await tester.tap(find.text('PC launch'));
     await tester.pumpAndSettle();
     expect(translator.texts.where((s) => s == 'Summary body'), isEmpty);
-    await tester.tap(find.widgetWithText(TextButton, 'A / 가'));
+    await tester.tap(find.widgetWithText(TextButton, '한국어로 보기').last);
     await tester.pumpAndSettle();
     expect(translator.texts, contains('Summary body'));
     expect(find.text('번역: Summary body'), findsOneWidget);

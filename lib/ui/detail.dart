@@ -15,6 +15,67 @@ class DetailPage extends StatefulWidget {
 class _DetailPageState extends State<DetailPage> {
   bool korean = false, busy = false;
   String? bodyKo, titleKo, error;
+  bool scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.story.isEvent) loadReminder();
+  }
+
+  Future<void> loadReminder() async {
+    try {
+      final value = await Reminders.isScheduled(widget.story);
+      if (mounted) setState(() => scheduled = value);
+    } catch (_) {
+      // Keep the schedule action available if the platform cannot list alarms.
+    }
+  }
+
+  Future<void> scheduleReminder() async {
+    final days = await showDialog<int>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('알림 날짜'),
+        children: [
+          for (final entry in {0: '당일', 1: '하루 전', 7: '일주일 전'}.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, entry.key),
+              child: Text(entry.value),
+            ),
+        ],
+      ),
+    );
+    if (days == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 9, minute: 0),
+    );
+    if (time == null || !mounted) return;
+    try {
+      await Reminders.schedule(
+        widget.story,
+        daysBefore: days,
+        hour: time.hour,
+        minute: time.minute,
+      );
+      if (!mounted) return;
+      setState(() => scheduled = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('알림을 예약했습니다. 절전 정책에 따라 지연될 수 있습니다.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            error is StateError ? error.message.toString() : '알림을 예약하지 못했습니다.',
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> toggle() async {
     if (korean) {
       setState(() => korean = false);
@@ -29,10 +90,8 @@ class _DetailPageState extends State<DetailPage> {
       error = null;
     });
     try {
-      final translator = context.read<AppState>().translator;
-      final title =
-          widget.story.titleKo ??
-          await translator.translate(widget.story.title);
+      final translator = context.read<AppState>().readingTranslator;
+      final title = await translator.translate(widget.story.title);
       final body = await translator.translate(widget.story.body);
       if (!mounted) return;
       setState(() {
@@ -56,14 +115,31 @@ class _DetailPageState extends State<DetailPage> {
   @override
   Widget build(BuildContext context) {
     final story = widget.story;
+    final app = context.watch<AppState>();
     return Scaffold(
       appBar: AppBar(
         title: Text(story.source),
         actions: [
           TextButton(
             onPressed: busy ? null : toggle,
-            child: const Text('A / 가'),
+            child: Text(
+              busy
+                  ? '번역 중…'
+                  : korean
+                  ? '원문 보기'
+                  : '한국어로 보기',
+            ),
           ),
+          if (!story.isEvent)
+            IconButton(
+              tooltip: app.isBookmarked(story) ? '저장 취소' : '기사 저장',
+              onPressed: () => app.toggleBookmark(story),
+              icon: Icon(
+                app.isBookmarked(story)
+                    ? Icons.bookmark
+                    : Icons.bookmark_border,
+              ),
+            ),
         ],
       ),
       body: SingleChildScrollView(
@@ -102,51 +178,30 @@ class _DetailPageState extends State<DetailPage> {
               const SizedBox(height: 16),
               FilledButton.tonalIcon(
                 icon: const Icon(Icons.notifications_outlined),
-                label: const Text('전날 오전 9시 알림'),
-                onPressed: () async {
-                  try {
-                    await Reminders.schedule(story);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('알림을 예약했습니다. 절전 정책에 따라 지연될 수 있습니다.'),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            e is StateError
-                                ? e.message.toString()
-                                : '알림을 예약하지 못했습니다.',
-                          ),
-                        ),
-                      );
-                    }
-                  }
-                },
+                label: Text(scheduled ? '알림 설정됨 · 변경' : '알림 설정'),
+                onPressed: scheduleReminder,
               ),
-              TextButton(
-                onPressed: () async {
-                  try {
-                    await Reminders.cancel(story);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('알림을 취소했습니다.')),
-                      );
+              if (scheduled)
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await Reminders.cancel(story);
+                      if (context.mounted) {
+                        setState(() => scheduled = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('알림을 취소했습니다.')),
+                        );
+                      }
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('알림 취소에 실패했습니다.')),
+                        );
+                      }
                     }
-                  } catch (_) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('알림 취소에 실패했습니다.')),
-                      );
-                    }
-                  }
-                },
-                child: const Text('이 일정 알림 취소'),
-              ),
+                  },
+                  child: const Text('이 일정 알림 취소'),
+                ),
               if (story.id.startsWith('personal:'))
                 TextButton(
                   onPressed: () async {

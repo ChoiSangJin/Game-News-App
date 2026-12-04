@@ -10,6 +10,7 @@ class AppState extends ChangeNotifier {
     this.cache,
     this.source,
     this.translator, {
+    this.deviceTranslator,
     DateTime Function()? clock,
   }) : clock = clock ?? DateTime.now {
     cache.load();
@@ -29,6 +30,72 @@ class AppState extends ChangeNotifier {
   int _selection = 0;
   final FeedSource source;
   final Translator translator;
+  final Translator? deviceTranslator;
+  Translator get readingTranslator {
+    final cloud = translator;
+    return cloud is GeminiTranslator &&
+            cache.prefs.getBool('use_gemini') != true
+        ? deviceTranslator ?? cloud
+        : cloud;
+  }
+
+  GamePlatform? get lastPlatform {
+    final name = cache.prefs.getString('last_platform');
+    return GamePlatform.values.where((value) => value.name == name).firstOrNull;
+  }
+
+  List<Story> get bookmarks {
+    try {
+      return (jsonDecode(cache.prefs.getString('bookmarks') ?? '[]') as List)
+          .map(
+            (value) => Story.fromJson(Map<String, dynamic>.from(value as Map)),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  bool isBookmarked(Story story) =>
+      bookmarks.any((item) => item.id == story.id);
+
+  bool isRead(Story story) =>
+      (cache.prefs.getStringList('read_articles') ?? []).contains(story.id);
+
+  Future<void> markRead(Story story) async {
+    if (story.isEvent || isRead(story)) return;
+    final ids = <String>[
+      story.id,
+      ...(cache.prefs.getStringList('read_articles') ?? []),
+    ];
+    await cache.prefs.setStringList('read_articles', ids.take(500).toList());
+    notifyListeners();
+  }
+
+  Future<void> toggleBookmark(Story story) async {
+    final saved = bookmarks;
+    if (saved.any((item) => item.id == story.id)) {
+      saved.removeWhere((item) => item.id == story.id);
+    } else {
+      saved.insert(0, story);
+    }
+    await cache.prefs.setString(
+      'bookmarks',
+      jsonEncode(saved.map((item) => item.toJson()).toList()),
+    );
+    notifyListeners();
+  }
+
+  List<Story> eventsInMonth(DateTime month) =>
+      [...cache.stories, ...personalEvents]
+          .where(
+            (story) =>
+                story.isEvent &&
+                story.date.year == month.year &&
+                story.date.month == month.month,
+          )
+          .toList()
+        ..sort((a, b) => a.date.compareTo(b.date));
   final DateTime Function() clock;
   List<Story> personalEvents = [];
   Future<void> addEvent(Story event) async {
@@ -86,6 +153,7 @@ class AppState extends ChangeNotifier {
     )..load();
     _lastAttempt = null;
     notifyListeners();
+    if (value != null) await cache.prefs.setString('last_platform', value.name);
     await _pending;
     if (ticket == _selection && value != null) await refresh();
   }
@@ -123,6 +191,7 @@ class AppState extends ChangeNotifier {
     busy = true;
     error = null;
     warnings = [];
+    warnings = [];
     _lastAttempt = clock();
     notifyListeners();
     try {
@@ -146,7 +215,8 @@ class AppState extends ChangeNotifier {
       var translationFailed = false;
       if (!selectedCalendar &&
           (translator is! GeminiTranslator ||
-              (translator as GeminiTranslator).configured)) {
+              (identical(readingTranslator, translator) &&
+                  (translator as GeminiTranslator).configured))) {
         try {
           final titles = await translator.translateTitles(
             filtered.map((s) => s.title).toList(),

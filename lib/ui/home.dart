@@ -3,7 +3,6 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../models/story.dart';
 import '../state/app_state.dart';
-import '../data/translation.dart';
 import 'detail.dart';
 import 'settings.dart';
 import 'add_event.dart';
@@ -24,6 +23,9 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int tab = 0;
   bool korean = false;
+  bool savedOnly = false;
+  String query = '';
+  String? source;
   DateTime selected = DateUtils.dateOnly(DateTime.now());
   late DateTime month = DateTime(selected.year, selected.month);
   @override
@@ -46,7 +48,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final items = tab == 0 ? app.news : app.eventsOn(selected);
+    final feed = savedOnly ? app.bookmarks : app.news;
+    final items = tab == 0
+        ? feed
+              .where(
+                (story) =>
+                    (source == null || source == story.source) &&
+                    '${story.title} ${story.titleKo ?? ''} ${story.body}'
+                        .toLowerCase()
+                        .contains(query.toLowerCase()),
+              )
+              .toList()
+        : app.eventsOn(selected);
     return Scaffold(
       appBar: AppBar(
         title: const Text(
@@ -54,10 +67,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 2),
         ),
         actions: [
-          TextButton(
-            onPressed: () => setState(() => korean = !korean),
-            child: Text(korean ? '가 / A' : 'A / 가'),
-          ),
+          if (tab == 0 && feed.isNotEmpty)
+            TextButton(
+              onPressed: () => setState(() => korean = !korean),
+              child: Text(korean ? '원문 보기' : '한국어로 보기'),
+            ),
           IconButton(
             tooltip: '설정',
             icon: const Icon(Icons.tune),
@@ -71,16 +85,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: Column(
         children: [
           if (app.busy) const LinearProgressIndicator(minHeight: 2),
-          if (app.translator is GeminiTranslator &&
-              !(app.translator as GeminiTranslator).configured)
-            TextButton.icon(
-              onPressed: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
-              ),
-              icon: const Icon(Icons.key),
-              label: const Text('한국어 번역 연결 · API 키 발급/입력'),
-            ),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
@@ -99,7 +103,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   Text(
                     app.cache.lastFetch == null
                         ? 'RSS 뉴스 · RAWG 발매 일정'
-                        : '업데이트 ${DateFormat('MM.dd HH:mm').format(app.cache.lastFetch!.toLocal())} · 12시간 캐시',
+                        : '최근 업데이트 ${DateFormat('MM.dd HH:mm').format(app.cache.lastFetch!.toLocal())}',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -109,9 +113,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (app.error != null || app.warnings.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: Text(
-                [if (app.error != null) app.error!, ...app.warnings].join('\n'),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              child: Column(
+                children: [
+                  Text(
+                    [
+                      if (app.error != null) app.error!,
+                      ...app.warnings,
+                    ].join('\n'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => app.refresh(force: true),
+                    child: const Text('다시 시도'),
+                  ),
+                ],
               ),
             ),
           if (tab == 0)
@@ -126,9 +143,54 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       child: ChoiceChip(
                         label: Text(entry.value),
                         selected: app.platform == entry.key,
-                        onSelected: (_) => app.selectPlatform(entry.key),
+                        onSelected: (_) {
+                          setState(() {
+                            savedOnly = false;
+                            source = null;
+                          });
+                          app.selectPlatform(entry.key);
+                        },
                       ),
                     ),
+                  FilterChip(
+                    label: const Text('저장한 기사'),
+                    selected: savedOnly,
+                    onSelected: (value) => setState(() {
+                      savedOnly = value;
+                      source = null;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          if (tab == 0 && (app.platform != null || savedOnly))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      onChanged: (value) => setState(() => query = value),
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.search),
+                        hintText: '기사 검색',
+                      ),
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: '출처 필터',
+                    icon: Icon(
+                      source == null ? Icons.filter_list : Icons.filter_alt,
+                    ),
+                    onSelected: (value) =>
+                        setState(() => source = value.isEmpty ? null : value),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(value: '', child: Text('모든 출처')),
+                      for (final name
+                          in feed.map((story) => story.source).toSet())
+                        PopupMenuItem(value: name, child: Text(name)),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -168,15 +230,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       icon: tab == 0 ? Icons.rss_feed : Icons.event_available,
                       title: tab == 0
                           ? (app.platform == null
-                                ? '기기를 선택해 주세요'
-                                : '표시할 뉴스가 없습니다')
+                                ? (savedOnly ? '저장한 기사가 없습니다' : '관심 플랫폼을 선택하세요')
+                                : '표시할 기사가 없습니다')
                           : '이 날짜에는 일정이 없습니다',
                       body: tab == 0
-                          ? '다른 플랫폼을 선택하거나 아래로 당겨 새로고침하세요.'
+                          ? (savedOnly
+                                ? '기사 상세에서 북마크 아이콘을 누르면 여기에 표시됩니다.'
+                                : '위에서 플랫폼을 선택하거나 검색 조건을 바꿔 보세요.')
                           : '표시된 점이 있는 날짜를 선택하세요.',
                     ),
                   for (final story in items)
                     StoryCard(story: story, korean: korean),
+                  if (tab == 1 && app.eventsInMonth(month).isNotEmpty) ...[
+                    const ListTile(title: Text('보고 있는 달의 일정')),
+                    for (final story in app.eventsInMonth(month))
+                      StoryCard(story: story, korean: false),
+                  ],
                 ],
               ),
             ),
@@ -282,11 +351,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       children: [
                         Text('${day.day}'),
                         if (app.hasEvent(day))
-                          const Text(
-                            '•',
-                            style: TextStyle(
+                          Text(
+                            '${app.eventsOn(day).length}건',
+                            style: const TextStyle(
                               color: Color(0xFF99EDBB),
-                              height: .7,
+                              fontSize: 10,
                             ),
                           ),
                       ],
@@ -328,52 +397,90 @@ class InfoCard extends StatelessWidget {
   );
 }
 
-class StoryCard extends StatelessWidget {
+class StoryCard extends StatefulWidget {
   const StoryCard({super.key, required this.story, required this.korean});
   final Story story;
   final bool korean;
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.symmetric(vertical: 6),
-    child: InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute<void>(builder: (_) => DetailPage(story: story)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${story.source.toUpperCase()}  ·  ${DateFormat('MM.dd').format(story.date.toLocal())}',
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 11,
-                letterSpacing: 1,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              korean ? story.titleKo ?? story.title : story.title,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            Text(story.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (story.platforms.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Text(
-                  story.platforms.map((p) => platformLabels[p]).join('  /  '),
-                  style: Theme.of(context).textTheme.labelSmall,
+  State<StoryCard> createState() => _StoryCardState();
+}
+
+class _StoryCardState extends State<StoryCard> {
+  Future<String>? translation;
+  @override
+  void didUpdateWidget(StoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.story.title != widget.story.title || !widget.korean)
+      translation = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final story = widget.story;
+    if (widget.korean) {
+      translation ??= context.read<AppState>().readingTranslator.translate(
+        story.title,
+      );
+    }
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () {
+          context.read<AppState>().markRead(story);
+          Navigator.push(
+            context,
+            MaterialPageRoute<void>(builder: (_) => DetailPage(story: story)),
+          );
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${story.source.toUpperCase()}  ·  ${DateFormat('MM.dd').format(story.date.toLocal())}${!story.isEvent && context.watch<AppState>().isRead(story) ? '  ·  읽음' : ''}',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontSize: 11,
+                  letterSpacing: 1,
                 ),
               ),
-          ],
+              const SizedBox(height: 10),
+              FutureBuilder<String>(
+                future: translation,
+                builder: (context, snapshot) => Text(
+                  snapshot.data ?? story.title,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const SizedBox(height: 10),
+              FutureBuilder<String>(
+                future: translation,
+                builder: (context, snapshot) => Text(
+                  snapshot.hasError
+                      ? '번역 실패 · 상세에서 다시 시도'
+                      : snapshot.hasData
+                      ? '상세에서 요약 번역'
+                      : story.body,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (story.platforms.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text(
+                    story.platforms.map((p) => platformLabels[p]).join('  /  '),
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
